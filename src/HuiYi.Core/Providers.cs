@@ -63,7 +63,9 @@ public sealed class AiProvider
 
 /// A platform we know: where its OpenAI-compatible API lives, models worth suggesting, and the few
 /// request details that differ (how to turn deep thinking off, how fast requests may start).
-/// Suggested models are a starting point; 获取模型列表 asks the platform itself.
+/// Suggested models are a starting point; 获取模型列表 asks the platform itself. ChatModelType is for
+/// platforms whose /models tags each entry with an API `type` and lists the same id once per API:
+/// only entries of that type are offered.
 public sealed record ProviderPreset(
     string Id,
     string Name,
@@ -74,7 +76,8 @@ public sealed record ProviderPreset(
     double Spacing = 0.25,
     bool KeyOptional = false,
     string? Hint = null,
-    string? DefaultApiPath = null)
+    string? DefaultApiPath = null,
+    string? ChatModelType = null)
 {
     /// Ling's gateway answers fact-like prompts with a search essay; its replies are checked for that.
     public bool ChecksHijack => Id == "ling";
@@ -143,6 +146,11 @@ public sealed record ProviderPreset(
         new("martllm", "MartLLM", "https://api.martllm.com/v1", [],
             "https://martllm.com/dashboard/keys",
             Hint: "填好 key 后点「获取模型列表」"),
+        // /models here is public as well and also lists image, video and speech models and the same ids
+        // for other APIs, each entry tagged with a `type`: only the chat-completions ones are offered.
+        new("aimlapi", "AI/ML API", "https://api.aimlapi.com/v1", [],
+            "https://aimlapi.com/app/keys",
+            Hint: "填好 key 后点「获取模型列表」", ChatModelType: "openai/chat-completions"),
         new("ollama", "本地 Ollama", "http://localhost:11434/v1", [], "https://ollama.com/download",
             KeyOptional: true, DefaultApiPath: "/v1",
             Hint: "支持本机或局域网 Ollama。填写 http://localhost:11434 或自己的服务 URL，自动补全 /v1；点「获取模型列表」选择已下载的模型。"),

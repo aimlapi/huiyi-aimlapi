@@ -340,7 +340,9 @@ public sealed class AiClient
             throw new AiException(AiFailure.Forbidden, 403, await TryReadErrorDetailAsync(resp, cts.Token));
         if (!resp.IsSuccessStatusCode) throw new AiException(AiFailure.Http, (int)resp.StatusCode);
         var root = JsonNode.Parse(await resp.Content.ReadAsStringAsync(cts.Token));
+        var chatType = p.Info.ChatModelType;
         var list = (root?["data"] as JsonArray ?? root?["models"] as JsonArray ?? [])
+            .Where(m => chatType == null || (m?["type"] as JsonValue)?.ToString() == chatType)
             .Select(m => m?["id"]?.GetValue<string>() ?? m?["name"]?.GetValue<string>())
             .Where(id => !string.IsNullOrEmpty(id)).Select(id => id!).Distinct().ToList();
         // Chat models first: leave out what is plainly for images, video, speech or embeddings.

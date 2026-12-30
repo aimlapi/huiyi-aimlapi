@@ -340,6 +340,100 @@ public sealed class AiClientHttpTests : IDisposable
         Assert.True(extracted.Length <= 141);
     }
 
+    [Fact]
+    public async Task AimlapiPreset_SendsTheKeyOnlyToItsOwnHostAndOffersChatModelsOnly()
+    {
+        var preset = ProviderPreset.Find("aimlapi");
+        Assert.Equal("aimlapi", preset.Id);
+        Assert.Equal("https://api.aimlapi.com/v1", preset.BaseUrl);
+        var provider = preset.Create();
+        AIKey.Save(provider.Id, "sk-test-1234567890");
+        var seen = new List<(Uri Uri, string? Auth)>();
+        // The same id comes once per API; image models and other APIs' entries are left out.
+        var handler = new StubHandler(req =>
+        {
+            seen.Add((req.RequestUri!, req.Headers.Authorization?.ToString()));
+            if (req.Method == HttpMethod.Get)
+                return JsonResponse(HttpStatusCode.OK, """
+                    {"data":[
+                      {"id":"openai/gpt-4o-mini","type":"openai/chat-completions"},
+                      {"id":"openai/gpt-4o-mini","type":"openai/responses/submit"},
+                      {"id":"claude-only-messages","type":"anthropic/messages"},
+                      {"id":"flux/schnell","type":"openai/image-generations"},
+                      {"id":"alibaba/qwen3.8-flash","type":"openai/chat-completions"}
+                    ]}
+                    """);
+            return JsonResponse(HttpStatusCode.OK, """{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}""");
+        });
+        using var http = AiClient.CreateDefaultHttpClient(handler);
+
+        var models = await AiClient.ListModels(provider, http);
+        provider.Model = models[0];
+        await new AiClient(http) { Provider = () => provider }.Check();
+
+        Assert.Equal(["alibaba/qwen3.8-flash", "openai/gpt-4o-mini"], models);
+        Assert.Equal(2, seen.Count);
+        Assert.All(seen, s =>
+        {
+            Assert.Equal("https", s.Uri.Scheme);
+            Assert.Equal("api.aimlapi.com", s.Uri.Host);
+            Assert.Equal("Bearer sk-test-1234567890", s.Auth);
+        });
+        Assert.Equal(["/v1/models", "/v1/chat/completions"], seen.Select(s => s.Uri.AbsolutePath));
+    }
+
+    [Fact]
+    public async Task AimlapiPreset_KeyDoesNotFollowARedirectToAnotherHost()
+    {
+        // A real handler, so the redirect is followed the way the app follows it.
+        using var origin = new System.Net.HttpListener();
+        using var elsewhere = new System.Net.HttpListener();
+        var originPort = FreePort();
+        var elsewherePort = FreePort();
+        origin.Prefixes.Add($"http://127.0.0.1:{originPort}/");
+        elsewhere.Prefixes.Add($"http://localhost:{elsewherePort}/");
+        origin.Start();
+        elsewhere.Start();
+        string? authAtOrigin = null, authElsewhere = "not reached";
+        var originTask = Task.Run(async () =>
+        {
+            var ctx = await origin.GetContextAsync();
+            authAtOrigin = ctx.Request.Headers["Authorization"];
+            ctx.Response.StatusCode = 307;
+            ctx.Response.RedirectLocation = $"http://localhost:{elsewherePort}/v1/models";
+            ctx.Response.Close();
+        });
+        var elsewhereTask = Task.Run(async () =>
+        {
+            var ctx = await elsewhere.GetContextAsync();
+            authElsewhere = ctx.Request.Headers["Authorization"];
+            var body = Encoding.UTF8.GetBytes("""{"data":[{"id":"m","type":"openai/chat-completions"}]}""");
+            ctx.Response.ContentType = "application/json";
+            ctx.Response.OutputStream.Write(body);
+            ctx.Response.Close();
+        });
+        var provider = ProviderPreset.Find("aimlapi").Create();
+        Assert.Equal("aimlapi", provider.Info.Id);
+        provider.BaseUrl = $"http://127.0.0.1:{originPort}/v1";
+        AIKey.Save(provider.Id, "sk-test-1234567890");
+        using var http = AiClient.CreateDefaultHttpClient();
+
+        Assert.Equal(["m"], await AiClient.ListModels(provider, http));
+        await Task.WhenAll(originTask, elsewhereTask);
+
+        Assert.Equal("Bearer sk-test-1234567890", authAtOrigin);
+        Assert.Null(authElsewhere);
+    }
+
+    private static int FreePort()
+    {
+        var l = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        l.Start();
+        var port = ((IPEndPoint)l.LocalEndpoint).Port;
+        l.Stop();
+        return port;
+    }
+
     private static HttpResponseMessage JsonResponse(HttpStatusCode code, string json) =>
         new(code) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
 
