@@ -425,6 +425,15 @@ public sealed class AiClientHttpTests : IDisposable
         Assert.Null(authElsewhere);
     }
 
+    [Fact]
+    public void AimlapiPreset_StartsWithAModelThatDoesNotThink()
+    {
+        // With a model to start from, the platform is offered on the first-run wizard's page too.
+        var provider = ProviderPreset.Find("aimlapi").Create();
+        Assert.Equal("openai/gpt-4o-mini", provider.Model);
+        Assert.Contains("deepseek/deepseek-non-thinking-v3.2-exp", ProviderPreset.Find("aimlapi").Models);
+    }
+
     private static int FreePort()
     {
         var l = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);

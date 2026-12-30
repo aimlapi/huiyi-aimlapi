@@ -148,7 +148,9 @@ public sealed record ProviderPreset(
             Hint: "填好 key 后点「获取模型列表」"),
         // /models here is public as well and also lists image, video and speech models and the same ids
         // for other APIs, each entry tagged with a `type`: only the chat-completions ones are offered.
-        new("aimlapi", "AI/ML API", "https://api.aimlapi.com/v1", [],
+        // There is no one thinking switch for all its models, so the suggested ones never think.
+        new("aimlapi", "AI/ML API", "https://api.aimlapi.com/v1",
+            ["openai/gpt-4o-mini", "deepseek/deepseek-non-thinking-v3.2-exp"],
             "https://aimlapi.com/app/keys",
             Hint: "填好 key 后点「获取模型列表」", ChatModelType: "openai/chat-completions"),
         new("ollama", "本地 Ollama", "http://localhost:11434/v1", [], "https://ollama.com/download",
